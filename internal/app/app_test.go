@@ -3,6 +3,7 @@ package app
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/sunlock/codex-session-manager/internal/config"
@@ -85,5 +86,69 @@ func writeAppSessionFile(t *testing.T, path string, sessionID string, cwd string
 `
 	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestBatchDeletionRecoveryAndPurge(t *testing.T) {
+	root := t.TempDir()
+	cfg := config.Config{CodexHome: filepath.Join(root, "codex"), ToolHome: root, BackupDir: filepath.Join(root, "backups"), RemovedDir: filepath.Join(root, "removed"), IncludeArchived: true, IncludeBackups: true, IncludeRemoved: true, RequireBackupBeforeRemove: true}
+	a := App{Config: cfg}
+	ids := []string{"12345678-0000-0000-0000-000000000001", "12345678-0000-0000-0000-000000000002", "12345678-0000-0000-0000-000000000003", "12345678-0000-0000-0000-000000000004"}
+	t.Setenv("CODEX_THREAD_ID", ids[1])
+	for i, id := range ids {
+		dir := "sessions"
+		if i == 3 {
+			dir = "archived_sessions"
+		}
+		writeAppSessionFile(t, filepath.Join(cfg.CodexHome, dir, id+".jsonl"), id, root)
+	}
+	if err := os.MkdirAll(cfg.BackupDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(cfg.BackupDir, ids[2]), []byte("blocked"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	scan := func() domain.Inventory {
+		inv, err := a.Scan()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return inv
+	}
+	result := a.ExecuteDeletion(PlanDeletion(scan().Sessions, false))
+	if !strings.HasPrefix(result, "成功 2  失败 1  跳过 1") {
+		t.Fatal(result)
+	}
+	for _, id := range ids[1:3] {
+		if _, err := os.Stat(filepath.Join(cfg.CodexHome, "sessions", id+".jsonl")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	inv := scan()
+	if len(inv.Sessions) != 5 || inv.Projects[0].TotalSessions != 4 {
+		t.Fatalf("wrong counts %+v", inv.Projects)
+	}
+	for _, s := range domain.ListedSessions(inv.Sessions) {
+		if s.ID == ids[0] {
+			if s.Source != domain.SessionSourceRemoved {
+				t.Fatal(s.Source)
+			}
+			if _, err := a.RestoreSession(s); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	plan := PlanDeletion(scan().Sessions, true)
+	if plan.Count() != 1 {
+		t.Fatal(plan.Count())
+	}
+	if result := a.ExecuteDeletion(plan); !strings.HasPrefix(result, "成功 1") {
+		t.Fatal(result)
+	}
+	if _, err := os.Stat(filepath.Join(cfg.BackupDir, ids[0], "session.jsonl")); err != nil {
+		t.Fatal(err)
+	}
+	if plan := PlanDeletion(scan().Sessions, true); plan.Count() != 0 {
+		t.Fatal("trash still populated")
 	}
 }

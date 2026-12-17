@@ -134,12 +134,12 @@ func (a App) RemoveSession(session domain.SessionRecord) (removesvc.Result, erro
 		_ = a.Audit("purge", session.ID, result.Source, "", "成功", result.Message)
 		return result, nil
 	case domain.SessionSourceArchived:
-		result, err := removesvc.PurgeArchivedSession(a.Config, session)
+		result, err := removesvc.MoveArchivedSessionToRemoved(a.Config, session)
 		if err != nil {
-			_ = a.Audit("purge-archived", session.ID, session.FilePath, "", "失败", err.Error())
+			_ = a.Audit("remove-archived", session.ID, session.FilePath, "", "失败", err.Error())
 			return result, err
 		}
-		_ = a.Audit("purge-archived", session.ID, result.Source, "", "成功", result.Message)
+		_ = a.Audit("remove-archived", session.ID, result.Source, "", "成功", result.Message)
 		return result, nil
 	case domain.SessionSourceVisible:
 		result, err := removesvc.RemoveFromCurrentCodex(a.Config, session)

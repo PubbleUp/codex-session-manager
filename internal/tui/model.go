@@ -30,9 +30,10 @@ const (
 )
 
 type scanMsg struct {
-	provider  provider
-	inventory domain.Inventory
-	err       error
+	deletionResult string
+	provider       provider
+	inventory      domain.Inventory
+	err            error
 }
 
 type actionMsg struct {
@@ -61,6 +62,8 @@ type unhideProjectMsg struct {
 }
 
 type Model struct {
+	deletion                        *deletePrompt
+	deleting                        bool
 	app                             app.App
 	provider                        provider
 	page                            page
@@ -113,10 +116,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.width = msg.Width
 		m.height = msg.Height
 	case scanMsg:
-		if msg.provider != m.provider {
+		if msg.provider != m.provider || (m.deleting && msg.deletionResult == "") {
 			return m, nil
 		}
 		if msg.err != nil {
+			m.deleting = false
 			m.err = msg.err
 			m.status = "扫描失败"
 			return m, nil
@@ -129,6 +133,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.err = nil
 		m.status = fmt.Sprintf("已加载 %d 个项目，%d 个会话", len(msg.inventory.Projects), len(domain.ListedSessions(msg.inventory.Sessions)))
+		if msg.deletionResult != "" {
+			m.deleting = false
+			m.status = msg.deletionResult
+		}
 		if m.returnToProjectsIfProjectAbsent && !inventoryHasProject(msg.inventory, m.pendingProject) {
 			m.page = pageProjects
 			m.pendingProject = ""
@@ -205,6 +213,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m Model) View() string {
+	if m.deletion != nil {
+		return m.deletion.view()
+	}
+	if m.deleting {
+		return "正在处理会话…"
+	}
 	var body string
 	switch m.page {
 	case pageProjects:
@@ -232,8 +246,20 @@ func (m Model) View() string {
 }
 
 func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	if m.deleting {
+		return m, nil
+	}
+	if m.deletion != nil {
+		return m.handleDeleteKey(msg)
+	}
 	if m.renaming {
 		return m.handleRenameKey(msg)
+	}
+	if m.provider == providerCodex && msg.String() == "D" && (m.page == pageSessions || (m.page == pageProjects && m.projectFilter == "")) {
+		return m.promptDeletion(m.page == pageSessions && m.selectedColumn == deletedColumn)
+	}
+	if m.provider == providerCodex && m.page == pageProjects && msg.String() == "ctrl+x" && m.projectFilter == "" {
+		return m.promptDeletion(true)
 	}
 	if msg.String() == "tab" {
 		return m.switchProvider()
@@ -316,13 +342,19 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 				return m, m.archiveCmd(session)
 			}
 		}
-	case "m":
+	case "m", "d":
+		if msg.String() == "d" && m.provider == providerClaude {
+			return m, nil
+		}
 		if m.page == pageSessions || m.page == pageDetail {
 			session, ok := m.currentSession()
 			if ok {
 				m.capturePendingSelection()
 				if m.provider == providerClaude {
 					return m, m.deleteClaudeCmd(session)
+				}
+				if session.IsManaged() {
+					return m.promptSinglePurge(session)
 				}
 				return m, m.removeCmd(session)
 			}
@@ -351,7 +383,7 @@ func (m Model) helpText() string {
 		if m.provider == providerClaude {
 			return mutedStyle.Render("Tab 切换来源  输入字符筛选项目  Backspace 删除筛选  Esc 清空筛选  ↑/↓ 选择  Enter 打开  Ctrl+R 扫描  Ctrl+C 退出")
 		}
-		return mutedStyle.Render("Tab 切换来源  输入字符筛选项目  Backspace 删除筛选  Esc 清空筛选  ↑/↓ 选择  Enter 打开  Ctrl+D 隐藏项目  Ctrl+U 隐藏列表  Ctrl+R 扫描  Ctrl+C 退出")
+		return mutedStyle.Render("Tab 切换来源  输入字符筛选项目  Backspace 删除筛选  Esc 清空筛选  ↑/↓ 选择  Enter 打开  无筛选时 D 全部删除 / Ctrl+X 清空删除区  Ctrl+D 隐藏项目  Ctrl+U 隐藏列表  Ctrl+R 扫描  Ctrl+C 退出")
 	}
 	if m.page == pageHiddenProjects {
 		return mutedStyle.Render("↑/↓ 选择  Enter/Ctrl+U 恢复项目  Esc 返回  Ctrl+C 退出")
@@ -359,7 +391,7 @@ func (m Model) helpText() string {
 	if m.provider == providerClaude {
 		return mutedStyle.Render("Tab 切换来源  ↑/↓ 选择  Enter 打开  s 扫描  m 删除  Esc 返回  q 退出")
 	}
-	return mutedStyle.Render("Tab 切换来源  ↑/↓ 行选择  ←/→ 列选择  Enter 打开  s 扫描  g 一键加载  n 重命名  b 备份  a 归档  r 恢复  m 删除  Esc 返回  q 退出")
+	return mutedStyle.Render("Tab 切换来源  ↑/↓ 行选择  ←/→ 列选择  Enter 打开  s 扫描  g 一键加载  n 重命名  b 备份  a 归档  r 恢复  m/d 删除  D 删除本项目全部（删除列永久清空本项目）  Esc 返回  q 退出")
 }
 
 func (m Model) handleProjectKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
@@ -570,7 +602,7 @@ func (m Model) removeCmd(session domain.SessionRecord) tea.Cmd {
 	return func() tea.Msg {
 		result, err := m.app.RemoveSession(session)
 		message := "已移出 "
-		if session.Source == domain.SessionSourceBackup || session.Source == domain.SessionSourceRemoved || session.Source == domain.SessionSourceArchived {
+		if session.Source == domain.SessionSourceBackup || session.Source == domain.SessionSourceRemoved {
 			message = "已彻底删除 "
 		}
 		return actionMsg{

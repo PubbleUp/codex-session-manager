@@ -537,3 +537,43 @@ func sessionsForColumn(project string, column int, count int) []domain.SessionRe
 	}
 	return sessions
 }
+
+func TestDeleteConfirmationScope(t *testing.T) {
+	m := New(app.App{})
+	m.inventory.Projects = []domain.ProjectRecord{{CWD: "a"}, {CWD: "b"}}
+	m.inventory.Sessions = []domain.SessionRecord{
+		{ID: "1", CWD: "a", Source: domain.SessionSourceVisible},
+		{ID: "2", CWD: "b", Source: domain.SessionSourceArchived},
+		{ID: "3", CWD: "a", Source: domain.SessionSourceRemoved},
+		{ID: "3", CWD: "a", Source: domain.SessionSourceBackup},
+	}
+	press := func(key string) tea.Cmd {
+		msg := tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(key)}
+		if key == "enter" {
+			msg = tea.KeyMsg{Type: tea.KeyEnter}
+		}
+		next, cmd := m.Update(msg)
+		m = next.(Model)
+		return cmd
+	}
+	if press("D") != nil || m.deletion.plan.Count() != 2 {
+		t.Fatal(m.View())
+	}
+	press("n")
+	press("enter")
+	if press("D") != nil || m.deletion.plan.Count() != 1 {
+		t.Fatal(m.View())
+	}
+	press("n")
+	m.selectedColumn = deletedColumn
+	press("D")
+	if !m.deletion.purge || m.deletion.plan.Count() != 1 || press("y") != nil || press("enter") != nil {
+		t.Fatal(m.View())
+	}
+	for _, c := range "DELETE" {
+		press(string(c))
+	}
+	if press("enter") == nil || !m.deleting {
+		t.Fatal("missing deletion command")
+	}
+}

@@ -133,7 +133,7 @@ func sessionFiles(cfg config.Config) ([]string, error) {
 			if err != nil {
 				return nil
 			}
-			if entry.IsDir() || filepath.Ext(path) != ".jsonl" {
+			if entry.Type()&os.ModeSymlink != 0 || entry.IsDir() || filepath.Ext(path) != ".jsonl" {
 				return nil
 			}
 			if (root == cfg.BackupDir || root == cfg.RemovedDir) && filepath.Base(path) != "session.jsonl" {

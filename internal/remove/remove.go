@@ -57,7 +57,7 @@ func managedSessionDir(cfg config.Config, session domain.SessionRecord) (string,
 	default:
 		return "", fmt.Errorf("来源为%s的会话不能彻底删除", sourceText(session.Source))
 	}
-	if !inside(currentDir, root) {
+	if root == "" || fsutil.NormalizePath(filepath.Dir(currentDir)) != fsutil.NormalizePath(root) || fsutil.NormalizePath(currentDir) != filepath.Join(fsutil.NormalizePath(root), filepath.Base(currentDir)) {
 		return "", fmt.Errorf("拒绝彻底删除受管目录外路径：%s", currentDir)
 	}
 	if !fsutil.FileExists(filepath.Join(currentDir, "session.jsonl")) {
@@ -111,6 +111,14 @@ func RemoveFromCurrentCodex(cfg config.Config, session domain.SessionRecord) (Re
 	return moveSessionToRemoved(cfg, session, "已从当前 Codex 移出", "已从当前 Codex 移出，并复用已有删除区副本")
 }
 
+// MoveArchivedSessionToRemoved keeps archived sessions recoverable.
+func MoveArchivedSessionToRemoved(cfg config.Config, session domain.SessionRecord) (Result, error) {
+	if session.Source != domain.SessionSourceArchived || !inside(session.FilePath, filepath.Join(cfg.CodexHome, "archived_sessions")) {
+		return Result{}, fmt.Errorf("归档路径无效")
+	}
+	return moveSessionToRemoved(cfg, session, "已将归档移入删除区", "已复用删除区副本")
+}
+
 // MoveInvisibleSessionToRemoved 将当前选中的不可见会话移入删除区。
 func MoveInvisibleSessionToRemoved(cfg config.Config, session domain.SessionRecord) (Result, error) {
 	if session.Source != domain.SessionSourceInactive && session.Source != domain.SessionSourceOldHome {
@@ -153,7 +161,7 @@ func moveSessionToRemoved(cfg config.Config, session domain.SessionRecord, moved
 			}, nil
 		}
 		if !cfg.AllowOverwrite {
-			stamp := time.Now().Format("20060102150405")
+			stamp := time.Now().Format("20060102150405.000000000")
 			targetDir = filepath.Join(cfg.RemovedDir, session.ID+"-"+stamp)
 			targetPath = filepath.Join(targetDir, "session.jsonl")
 		}
