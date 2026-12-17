@@ -97,7 +97,7 @@ func TestInactiveSessionGoesToInvisibleColumn(t *testing.T) {
 	}
 }
 
-func TestGroupSessionsKeepsDeletedRecordsWithSameID(t *testing.T) {
+func TestGroupSessionsCombinesDeletedRecordsWithSameID(t *testing.T) {
 	sessionID := "00000000-0000-0000-0000-000000000001"
 	groups := groupSessions([]domain.SessionRecord{
 		{
@@ -114,8 +114,8 @@ func TestGroupSessionsKeepsDeletedRecordsWithSameID(t *testing.T) {
 		},
 	})
 
-	if got := len(groups[deletedColumn].Sessions); got != 2 {
-		t.Fatalf("expected two deleted records with same id, got %d", got)
+	if got := len(groups[deletedColumn].Sessions); got != 1 || groups[deletedColumn].Sessions[0].Source != domain.SessionSourceRemoved {
+		t.Fatalf("expected one removed record with same id, got %d", got)
 	}
 }
 

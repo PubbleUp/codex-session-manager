@@ -68,7 +68,7 @@ func Scan(cfg config.Config) (domain.Inventory, error) {
 		sessions = append(sessions, record)
 	}
 
-	projects := aggregateProjects(sessions)
+	projects := aggregateProjects(domain.ListedSessions(sessions))
 	sort.Slice(projects, func(i, j int) bool {
 		return projects[i].LastUpdatedAt.After(projects[j].LastUpdatedAt)
 	})

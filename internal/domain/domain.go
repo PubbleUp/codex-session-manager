@@ -73,3 +73,37 @@ type Inventory struct {
 	Projects []ProjectRecord
 	Sessions []SessionRecord
 }
+
+// IsManaged reports whether the record is a backup or a removed copy.
+func (s SessionRecord) IsManaged() bool {
+	return s.Source == SessionSourceBackup || s.Source == SessionSourceRemoved
+}
+
+// ListedSessions keeps all originals and one recovery entry per project and ID.
+// A backup of a live session is represented by its IsBackedUp flag.
+func ListedSessions(records []SessionRecord) []SessionRecord {
+	type key struct{ project, id string }
+	live := make(map[key]bool)
+	preferred := make(map[key]int)
+	for i, s := range records {
+		k := key{s.CWD, s.ID}
+		if !s.IsManaged() {
+			live[k] = true
+			continue
+		}
+		j, found := preferred[k]
+		if !found || (s.Source == SessionSourceRemoved && records[j].Source == SessionSourceBackup) ||
+			(s.Source == records[j].Source && s.UpdatedAt.After(records[j].UpdatedAt)) {
+			preferred[k] = i
+		}
+	}
+	result := make([]SessionRecord, 0, len(records))
+	for i, s := range records {
+		k := key{s.CWD, s.ID}
+		if s.IsManaged() && (preferred[k] != i || (live[k] && s.Source == SessionSourceBackup)) {
+			continue
+		}
+		result = append(result, s)
+	}
+	return result
+}

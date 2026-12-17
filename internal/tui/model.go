@@ -128,7 +128,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.codexInventory = msg.inventory
 		}
 		m.err = nil
-		m.status = fmt.Sprintf("已加载 %d 个项目，%d 个会话", len(msg.inventory.Projects), len(msg.inventory.Sessions))
+		m.status = fmt.Sprintf("已加载 %d 个项目，%d 个会话", len(msg.inventory.Projects), len(domain.ListedSessions(msg.inventory.Sessions)))
 		if m.returnToProjectsIfProjectAbsent && !inventoryHasProject(msg.inventory, m.pendingProject) {
 			m.page = pageProjects
 			m.pendingProject = ""
@@ -1306,7 +1306,7 @@ func groupSessions(sessions []domain.SessionRecord) []sessionColumn {
 		groups[i].Title = title
 	}
 
-	for _, session := range sessions {
+	for _, session := range domain.ListedSessions(sessions) {
 		column := sessionColumnIndex(session)
 		groups[column].Sessions = append(groups[column].Sessions, session)
 	}
@@ -1315,8 +1315,6 @@ func groupSessions(sessions []domain.SessionRecord) []sessionColumn {
 
 func sessionColumnIndex(session domain.SessionRecord) int {
 	switch {
-	case session.Status == domain.SessionStatusConflict:
-		return deletedColumn
 	case session.Source == domain.SessionSourceVisible:
 		return visibleColumn
 	case session.Source == domain.SessionSourceInactive:
