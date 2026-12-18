@@ -5,14 +5,12 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/sunlock/codex-session-manager/internal/app"
 	"github.com/sunlock/codex-session-manager/internal/domain"
-	"strings"
 )
 
 type deletePrompt struct {
 	plan  app.DeletionPlan
 	scope string
 	purge bool
-	input string
 }
 
 func (m Model) promptDeletion(purge bool) (tea.Model, tea.Cmd) {
@@ -52,9 +50,9 @@ func (m Model) promptSinglePurge(session domain.SessionRecord) (tea.Model, tea.C
 func (d deletePrompt) view() string {
 	scope := fmt.Sprintf("%s\n共 %d 个会话", d.scope, d.plan.Count())
 	if d.purge {
-		return errorStyle.Render("永久删除，无法恢复") + "\n" + scope + "\n清理删除区所有版本及没有原件的备份。\n输入 DELETE 后按 Enter 确认，Esc 取消\n> " + d.input
+		return errorStyle.Render("永久删除，无法恢复") + "\n" + scope + "\n清理删除区所有版本及没有原件的备份。\nEnter 确认   N / Esc 取消"
 	}
-	return titleStyle.Render("确认删除全部会话？") + "\n" + scope + "\n可见、不可见和归档会话将移入删除区，可按 r 恢复。\nY 确认   N / Esc 取消"
+	return titleStyle.Render("确认删除全部会话？") + "\n" + scope + "\n可见、不可见和归档会话将移入删除区，可按 r 恢复。\nEnter 确认   N / Esc 取消"
 }
 
 func (m Model) handleDeleteKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
@@ -66,17 +64,7 @@ func (m Model) handleDeleteKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.status = "已取消"
 		return m, nil
 	}
-	if d.purge {
-		if key == "backspace" && len(d.input) > 0 {
-			d.input = d.input[:len(d.input)-1]
-		} else if msg.Type == tea.KeyRunes && len(d.input)+len(key) <= 6 && strings.Trim(key, "DELT") == "" {
-			d.input += key
-		}
-		if key != "enter" || d.input != "DELETE" {
-			m.deletion = &d
-			return m, nil
-		}
-	} else if key != "y" && key != "Y" {
+	if msg.Type != tea.KeyEnter {
 		return m, nil
 	}
 	m.capturePendingSelection()

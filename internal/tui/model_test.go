@@ -564,14 +564,20 @@ func TestDeleteConfirmationScope(t *testing.T) {
 	if press("D") != nil || m.deletion.plan.Count() != 1 {
 		t.Fatal(m.View())
 	}
-	press("n")
+	beforeDelete := m
+	if press("y") != nil || press("enter") == nil || !m.deleting {
+		t.Fatal("expected Enter to confirm project deletion")
+	}
+	m = beforeDelete
+	next, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	m = next.(Model)
+	if cmd != nil || m.deletion != nil || m.deleting {
+		t.Fatal("expected Esc to cancel deletion")
+	}
 	m.selectedColumn = deletedColumn
 	press("D")
-	if !m.deletion.purge || m.deletion.plan.Count() != 1 || press("y") != nil || press("enter") != nil {
+	if !m.deletion.purge || m.deletion.plan.Count() != 1 || press("y") != nil {
 		t.Fatal(m.View())
-	}
-	for _, c := range "DELETE" {
-		press(string(c))
 	}
 	if press("enter") == nil || !m.deleting {
 		t.Fatal("missing deletion command")
